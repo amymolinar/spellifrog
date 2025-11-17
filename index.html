@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Spelling Billionaire — Horizontal Ladder + Frogger Right (randomize fixed)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Comic+Neue:wght@700&display=swap');
+:root{--playfield-bg:#b499e6}
+html,body{height:100%;margin:0}
+body{
+  margin:0;
+  font-family:'Comic Neue',cursive;
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  min-height:100vh;
+  background:#d9cfff;
+  transition: background 2s ease-in-out;
+}
+
+/* Outer wrapper */
+#outerWrapper{width:90%;max-width:1200px;margin:24px auto;box-sizing:border-box}
+
+/* Layout: playfield left, frogger sidebar right */
+#container{display:flex;gap:20px;align-items:flex-start;width:100%;box-sizing:border-box}
+
+/* Playfield */
+#playfield{
+  background:var(--playfield-bg);
+  flex:2;padding:20px;border-radius:20px;
+  text-align:center;box-shadow:0 8px 25px rgba(0,0,0,.3);
+  position:relative;transition:box-shadow .3s;
+  z-index:1;display:flex;flex-direction:column;align-items:center;
+}
+#playfield.levelUp{box-shadow:0 0 20px 8px #fffacd,0 8px 25px rgba(0,0,0,.3);animation:flash .6s ease-in-out 2}
+@keyframes flash{0%{box-shadow:0 0 20px 8px #fffacd}50%{box-shadow:0 0 40px 15px #fffacd}100%{box-shadow:0 0 20px 8px #fffacd}}
+
+/* Horizontal progress bar at top of playfield */
+#progressBar{
+  width:100%;
+  display:flex;
+  gap:8px;
+  justify-content:center;
+  margin-bottom:12px;
+  align-items:center;
+}
+.progressBox{
+  flex: 1 1 0;
+  max-width:80px;
+  min-width:48px;
+  height:48px;
+  background:#e6d4ff;
+  border-radius:10px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-weight:bold;
+  transition:transform .3s,box-shadow .3s,background .4s;
+  box-shadow:0 3px 8px rgba(0,0,0,0.15);
+  overflow:hidden;
+}
+.progressBox.current{background:#ffe066;animation:pulse 1s infinite alternate}
+@keyframes pulse{0%{transform:scale(1);box-shadow:0 0 0 #fff}50%{transform:scale(1.03);box-shadow:0 0 10px #fffacd}100%{transform:scale(1);box-shadow:0 0 0 #fff}}
+.progressBox.completed{background:#90ee90;animation:glow .6s ease-in-out}
+@keyframes glow{0%{box-shadow:0 0 0 #00ff00}50%{box-shadow:0 0 15px #00ff00}100%{box-shadow:0 0 0 #00ff00}}
+
+/* Controls and keyboard */
+#levelDisplay{font-size:20px;margin:12px 0;font-weight:bold}
+#inputRow{display:flex;justify-content:center;align-items:center;gap:10px}
+#answer{font-size:24px;padding:8px;width:58%;border-radius:8px;text-align:center}
+#checkBtn{font-size:20px;padding:8px 12px}
+#hearWordBtn{font-size:20px;padding:8px 12px;margin-top:12px;animation:pulseBuzzer 1s infinite alternate}
+@keyframes pulseBuzzer{0%{transform:scale(1)}50%{transform:scale(1.03)}100%{transform:scale(1)}}
+#bottomControls{display:flex;justify-content:center;gap:10px;margin-top:14px;transform:scale(0.9)}
+select{font-size:14px;padding:4px 6px;border-radius:6px}
+#keyboard{display:flex;flex-wrap:wrap;justify-content:center;margin-top:12px;gap:6px;max-width:560px}
+.key{padding:10px 12px;font-size:18px;border-radius:8px;background:#fff;cursor:pointer}
+.key.special{background:yellow}
+.key.special:hover{background:#ffd700}
+
+/* Right column (Frogger) */
+#froggerSidebar{
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  align-items:center;
+  box-sizing:border-box;
+}
+
+/* Frogger frame (auto scaled) */
+#froggerFrame{
+  width:100%;
+  max-width:320px;
+  box-sizing:border-box;
+  opacity:0.4;filter:grayscale(80%);pointer-events:none;
+  transition:opacity .4s ease,filter .4s ease;display:flex;justify-content:center;
+}
+#froggerFrame.unlocked{opacity:1;filter:none;pointer-events:auto}
+
+/* canvas inside frame scales to width */
+#froggerCanvas{width:100%;height:auto;border-radius:12px;box-shadow:0 8px 20px rgba(0,0,0,.25);background:#88cc66}
+
+/* Frogger controls area */
+#froggerControls{display:flex;flex-direction:column;gap:8px;align-items:center}
+#playRewardBtn{display:none;padding:8px 12px;border-radius:8px;background:#ffd966;border:0;cursor:pointer;font-weight:700}
+#froggerLockedNote{font-size:13px;color:#333;opacity:0.8}
+#froggerLives{display:none;font-weight:700;background:#fff;padding:6px 8px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,0.08)}
+
+/* small responsiveness */
+@media (max-width:900px){
+  #container{flex-direction:column}
+  #froggerFrame{max-width:560px}
+  #froggerSidebar{width:100%}
+}
+</style>
+</head>
+<body>
+<div id="outerWrapper">
+  <div id="container">
+
+    <!-- PLAYFIELD (left) -->
+    <div id="playfield">
+      <!-- Horizontal progress bar (top) -->
+      <div id="progressBar"></div>
+
+      <h2>Spelling Billionaire</h2>
+
+      <div id="inputRow">
+        <input id="answer" type="text" placeholder="Type the word here" autocomplete="off" />
+        <button id="checkBtn" onclick="checkWord()">Check</button>
+      </div>
+
+      <button id="hearWordBtn" onclick="speakWord()">Hear Word</button>
+      <p id="feedback"></p>
+
+      <div id="keyboard"></div>
+
+      <div id="bottomControls">
+        <select id="wordListSelect"><option value="">-- Select Word List --</option></select>
+        <select id="voiceSelect"><option value="">Loading voices...</option></select>
+        <button id="restartBtn" onclick="restartGame()">Restart</button>
+      </div>
+
+      <div id="levelDisplay">Level: 0</div>
+    </div>
+
+    <!-- FROGGER SIDEBAR (right) -->
+    <div id="froggerSidebar">
+      <div id="froggerFrame" class="">
+        <canvas id="froggerCanvas" width="600" height="420"></canvas>
+      </div>
+      <div id="froggerControls">
+        <div id="froggerLockedNote">Reward preview — complete the 10 boxes to unlock</div>
+        <div id="froggerLives">Lives: <span id="froggerLivesCount">5</span></div>
+        <button id="playRewardBtn" onclick="startRewardGame()">PLAY REWARD GAME</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Sounds -->
+<audio id="correctSound" src="correct.mp3"></audio>
+<audio id="wrongSound" src="wrong.mp3"></audio>
+<audio id="mainSound" src="main.mp3"></audio>
+<audio id="fangSound" src="fang.mp3"></audio>
+<!-- Frogger sounds -->
+<audio id="frogHop" src="jump.mp3"></audio>
+<audio id="frogSplat" src="splat.mp3"></audio>
+<audio id="frogWin" src="win.mp3"></audio>
+
+<script>
+/* Prevent arrow keys from scrolling the page */
+window.addEventListener("keydown", function(e){
+  if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) {
+    e.preventDefault();
+  }
+}, {passive:false});
+
+document.addEventListener("DOMContentLoaded",()=>{
+
+  /* ---------- preserved data & gradients ---------- */
+  const presetWordLists = {
+    "Lesson 51-52": ["king","fang","lung","long","sink","junk","honk","bank","would","could"],
+    "Lesson 54-55": ["make","phase","grade","flame","bike","quite","white","kite","who","there"],
+    "Lesson 56-57": ["phone","nose","globe","hole","sphere","these","here","even","by","my"],
+    "Lesson 58-59": ["dude","cube","June","mute","one","grape","drive","joke","here","ball"],
+    "Lesson 60-61": ["ace","place","face","price","huge","page","age","cage","once","should"],
+    "Lesson 62-65": ["boxes","dishes","called","jumped","pulling","smashing","does","two","any","been"],
+    "Lesson 66-68": ["be","me","no","hi","tip","step","rock","test","friend","because"],
+    "Lesson 69-70": ["fetch","itch","match","crutch","pledge","fudge","fridge","badge","move","woman"],
+    "Lesson 72-74": ["cry","fly","why","sky","candy","puppy","mommy","only","kind","old"],
+    "Lesson 75": ["able","riddle","jungle","freckle","apple","tattle","dazzle","hassle","child","cold"],
+    "Lesson 77-78": ["ballpark","backyard","dark","sport","art","score","more","funny","why","pretty"],
+    "Lesson 80-82": ["verb","dirt","curve","burn","other","girl","mother","brother","sir","bird"],
+    "Lesson 84": ["away","gray","play","spray","snail","chain","tail","paid","today","very"],
+    "Lesson 85": ["they","deer","three","wheel","team","sea","dream","eat","monkey","valley"],
+    "Lesson 86": ["boat","croak","pillow","goat","rainbow","yellow","toe","foe","woe","again","below"],
+    "Lesson 87": ["lie","pie","untie","always","night","light","might","high","retry","tonight"],
+    "Lesson 89-90": ["cook","look","broom","food","cooking","looked","lunchroom","bamboo","around","raccoon"],
+    "Lesson 91": ["blue","glue","juice","month","stew","newt","fruit","won","son","barbecue"],
+    "Lesson 93": ["claw","yawn","pause","haul","taught","caught","drawing","seesaw","show","done"],
+    "Lesson 95": ["boil","coin","boy","enjoy","noun","ouch","clown","town","house","eight"],
+    "Lesson 98": ["knob","knee","gnat","gnu","write","know","circle","answer","maybe","wrap"],
+    "Lesson 103": ["undo","unable","unlock","unwell","redo","retell","remix","replay","both","another"]
+  };
+
+  const gradients = [
+    "linear-gradient(to bottom,#C8A2FF,#87CEEB)","linear-gradient(to bottom,#FFD3B6,#FFF1A8)",
+    "linear-gradient(to bottom,#CFFFD6,#9FE2BF)","linear-gradient(to bottom,#D6B3FF,#FFDDE1)",
+    "linear-gradient(to bottom,#CFF0F3,#FFD9E0)","linear-gradient(to bottom,#B0C4DE,#BFE1FF)",
+    "linear-gradient(to bottom,#FFF6A5,#FFD4E2)","linear-gradient(to bottom,#D7F7D9,#FFF9C4)",
+    "linear-gradient(to bottom,#F0E6D6,#F7FBFF)","linear-gradient(to bottom,#CFC7FF,#FFB3A7)",
+    "linear-gradient(to bottom,#A7E9E1,#FFE7CE)","linear-gradient(to bottom,#E6C7FF,#F0F8FF)",
+    "linear-gradient(to bottom,#87CEEB,#E6D6FF)","linear-gradient(to bottom,#FFC0CB,#F7E7B4)",
+    "linear-gradient(to bottom,#FFD8B1,#FFF1C9)","linear-gradient(to bottom,#BFE9A6,#FFF6B1)",
+    "linear-gradient(to bottom,#E2C6FF,#D6FFF2)","linear-gradient(to bottom,#BEE1FF,#FFD6E8)",
+    "linear-gradient(to bottom,#E6CCFF,#FFFFF0)","linear-gradient(to bottom,#FFB3A7,#FFD9B3)"
+  ];
+
+  /* State variables */
+  let words = [];
+  let shuffledWords = [];
+  let currentWord = "";
+  let level = 0; // counts how many correct so far (0..n)
+  let selectedVoice = null;
+  let availableVoices = [];
+  let currentListName = ""; // <-- store current chosen list name so restart can reshuffle
+
+  const MAX_BOXES = 10; // horizontal boxes count
+
+  /* DOM elements */
+  const wordListSelect = document.getElementById('wordListSelect');
+  const voiceSelect = document.getElementById('voiceSelect');
+  const progressBar = document.getElementById('progressBar');
+  const playRewardBtn = document.getElementById('playRewardBtn');
+  const froggerFrame = document.getElementById('froggerFrame');
+  const froggerLivesCount = document.getElementById('froggerLivesCount');
+  const froggerLivesBox = document.getElementById('froggerLives');
+  const froggerLockedNote = document.getElementById('froggerLockedNote');
+
+  // populate word list dropdown
+  Object.keys(presetWordLists).sort((a,b)=>{
+    const numA = parseInt(a.match(/\d+/)[0]);
+    const numB = parseInt(b.match(/\d+/)[0]);
+    return numA - numB;
+  }).forEach(listName=>{
+    const opt = document.createElement('option');
+    opt.value = listName;
+    opt.textContent = listName;
+    wordListSelect.appendChild(opt);
+  });
+
+  // populate voices (Clara/Liam)
+  function populateVoiceList(){
+    const voices = window.speechSynthesis.getVoices();
+    availableVoices = voices.filter(v=>
+      (v.lang && (v.lang.startsWith("en-CA") || v.lang.startsWith("en-US"))) &&
+      (v.name.includes("Clara") || v.name.includes("Liam"))
+    );
+    voiceSelect.innerHTML="";
+    if(availableVoices.length===0){
+      const opt=document.createElement('option'); opt.value=""; opt.textContent="No Clara/Liam found"; voiceSelect.appendChild(opt);
+      selectedVoice=null; return;
+    }
+    availableVoices.forEach(v=>{
+      const opt=document.createElement('option');
+      opt.value = v.name;
+      opt.textContent = v.name.includes("Clara") ? "Clara" : (v.name.includes("Liam") ? "Liam" : v.name);
+      voiceSelect.appendChild(opt);
+    });
+    selectedVoice = availableVoices[0];
+  }
+  window.speechSynthesis.onvoiceschanged = populateVoiceList;
+  populateVoiceList();
+  voiceSelect.addEventListener("change",()=>{ selectedVoice = availableVoices.find(v=>v.name===voiceSelect.value) });
+
+  /* Build progress boxes (10) */
+  function buildProgressBoxes(){
+    progressBar.innerHTML = "";
+    for(let i=0;i<MAX_BOXES;i++){
+      const box = document.createElement('div');
+      box.className = 'progressBox';
+      box.dataset.index = i;
+      box.textContent = (i+1);
+      progressBar.appendChild(box);
+    }
+  }
+  buildProgressBoxes();
+
+  /* When a word list is chosen */
+  wordListSelect.addEventListener("change",()=>{
+    const listName = wordListSelect.value;
+    if(!listName) return;
+    currentListName = listName; // store selected list name
+    words = presetWordLists[listName].slice();
+    // Always create a fresh randomized order when selecting a list
+    shuffledWords = words.slice().sort(()=>Math.random()-0.5);
+    level = 0;
+    currentWord = shuffledWords[0] || "";
+    document.getElementById('levelDisplay').textContent = "Level: "+level;
+    document.getElementById('feedback').textContent = "";
+    // clear boxes and fill only as many as needed (max 10)
+    resetProgressBoxes();
+    lockFroggerHUD();
+  });
+
+  function resetProgressBoxes(){
+    const boxes = document.querySelectorAll('.progressBox');
+    boxes.forEach((b,i)=>{
+      b.classList.remove('current','completed');
+      b.textContent = (i+1);
+      b.style.visibility = i < Math.min(shuffledWords.length, MAX_BOXES) ? 'visible' : 'hidden';
+    });
+    // set first box as current if exists
+    if(shuffledWords.length>0){
+      const first = document.querySelector('.progressBox[data-index="0"]');
+      if(first) first.classList.add('current');
+    }
+  }
+
+  function updateProgressBoxes(){
+    const boxes = document.querySelectorAll('.progressBox');
+    const used = Math.min(shuffledWords.length, MAX_BOXES);
+    for(let i=0;i<MAX_BOXES;i++){
+      const b = boxes[i];
+      b.classList.remove('current','completed');
+      if(i < level){
+        b.classList.add('completed');
+        const word = shuffledWords[i] || "";
+        b.textContent = ` ${i+1}: ${word} `;
+      } else if(i === level && i < used){
+        b.classList.add('current');
+        b.textContent = (i+1);
+      } else {
+        b.textContent = (i+1);
+      }
+      b.style.visibility = i < used ? 'visible' : 'hidden';
+    }
+  }
+
+  function getCurrentWord(){ return shuffledWords[level] || ""; }
+
+  /* Gradient helper (no repeats) */
+  function setRandomGradient(){
+    let prev = document.body.dataset.lastGrad || "";
+    let pick;
+    do { pick = gradients[Math.floor(Math.random()*gradients.length)]; }
+    while(pick===prev && gradients.length>1);
+    document.body.dataset.lastGrad = pick;
+    document.body.style.background = pick;
+  }
+
+  /* Speak word: uses TTS except for fang */
+  window.speakWord = function(){
+    if(!shuffledWords.length){ alert("Please select a word list!"); return; }
+    currentWord = getCurrentWord();
+    if(currentWord && currentWord.toLowerCase()==="fang"){
+      document.getElementById('fangSound').play().catch(()=>{});
+      return;
+    }
+    const msg = new SpeechSynthesisUtterance(currentWord);
+    if(selectedVoice) msg.voice = selectedVoice;
+    window.speechSynthesis.speak(msg);
+  };
+
+  /* Check answer: if correct progress moves right; when final box completed, unlock reward */
+  window.checkWord = function(){
+    if(!shuffledWords.length){ alert("Please select a word list!"); return; }
+    const answerInput = document.getElementById('answer');
+    const answer = answerInput.value.trim().toLowerCase();
+    currentWord = getCurrentWord();
+
+    if(answer === (currentWord || "").toLowerCase()){
+      document.getElementById('correctSound').play().catch(()=>{});
+      answerInput.value = "";
+      level++;
+      updateProgressBoxes();
+      document.getElementById('levelDisplay').textContent = "Level: "+level;
+      document.getElementById('feedback').textContent = "🎉 Correct!";
+      document.getElementById('feedback').className = "correct";
+      showConfetti();
+      document.getElementById('playfield').classList.add('levelUp');
+      setTimeout(()=>document.getElementById('playfield').classList.remove('levelUp'),1200);
+      setRandomGradient();
+
+      if(level < Math.min(shuffledWords.length, MAX_BOXES)){
+        currentWord = getCurrentWord();
+      }
+
+      if(level >= Math.min(shuffledWords.length, MAX_BOXES)){
+        revealRewardUnlocked();
+        setTimeout(()=>document.getElementById('mainSound').play().catch(()=>{}),3000);
+      }
+    } else {
+      document.getElementById('feedback').textContent = "❌ Try again!";
+      document.getElementById('feedback').className = "wrong";
+      document.getElementById('wrongSound').play().catch(()=>{});
+    }
+  };
+
+  function showConfetti(){
+    const playfield = document.getElementById('playfield');
+    for(let i=0;i<30;i++){
+      const c = document.createElement('div');
+      c.className='confetti';
+      c.style.backgroundColor = `hsl(${Math.random()*360},70%,60%)`;
+      c.style.left = Math.random()*(playfield.offsetWidth-10)+'px';
+      c.style.animationDuration = (1.5+Math.random())+'s';
+      playfield.appendChild(c);
+      setTimeout(()=>c.remove(),2000);
+    }
+  }
+
+  function revealRewardUnlocked(){
+    froggerFrame.classList.add('unlocked');
+    playRewardBtn.style.display = 'inline-block';
+    froggerLivesBox.style.display = 'inline-block';
+    froggerLives = 5;
+    froggerLivesCount.textContent = froggerLives;
+    froggerLockedNote.textContent = "Reward unlocked! Press PLAY REWARD GAME to start";
+  }
+
+  function lockFroggerHUD(){
+    froggerFrame.classList.remove('unlocked');
+    playRewardBtn.style.display = 'none';
+    froggerLivesBox.style.display = 'none';
+    froggerLockedNote.textContent = "Reward preview — complete the 10 boxes to unlock";
+  }
+
+  /* Restart (RESHUFFLES the current list so each restart is fresh) */
+  window.restartGame = function(){
+    if(!currentListName){ alert("Please select a word list!"); return; }
+    const mainAudio = document.getElementById('mainSound');
+    mainAudio.pause(); mainAudio.currentTime = 0;
+
+    // Recreate shuffledWords from the current list (fresh random order)
+    words = presetWordLists[currentListName].slice();
+    shuffledWords = words.slice().sort(()=>Math.random()-0.5);
+    level = 0;
+    currentWord = shuffledWords[0] || "";
+    document.getElementById('levelDisplay').textContent = "Level: "+level;
+    document.getElementById('feedback').textContent = "";
+    document.getElementById('answer').value = "";
+    resetProgressBoxes();
+    lockFroggerHUD();
+  };
+
+  /* Build keyboard (ABC order, wrapping) */
+  const keyboardContainer = document.getElementById('keyboard');
+  function buildKeyboard(){
+    keyboardContainer.innerHTML = "";
+    const letters = "abcdefghijklmnopqrstuvwxyz".split("");
+    letters.forEach(l=>{
+      const k = document.createElement('div');
+      k.className = 'key';
+      k.textContent = l;
+      k.onclick = ()=>document.getElementById('answer').value += l;
+      keyboardContainer.appendChild(k);
+    });
+    const clear = document.createElement('div');
+    clear.className = 'key special'; clear.textContent = 'Clear';
+    clear.onclick = ()=>document.getElementById('answer').value = "";
+    keyboardContainer.appendChild(clear);
+    const back = document.createElement('div');
+    back.className = 'key special'; back.textContent = '←';
+    back.onclick = ()=>{ const v = document.getElementById('answer').value; document.getElementById('answer').value = v.slice(0,-1);};
+    keyboardContainer.appendChild(back);
+  }
+  buildKeyboard();
+
+  /* ------------------- FROGGER: integrated into right sidebar ------------------- */
+
+  const froggerCanvas = document.getElementById('froggerCanvas');
+  const ctx = froggerCanvas.getContext('2d');
+  const BASE_W = 600, BASE_H = 420;
+
+  const frogImg = new Image(); frogImg.src = 'frog.png';
+  const carFiles = ['card.png','care.png','carf.png','carg.png','carh.png'];
+  const carImages = carFiles.map(f=>{const im=new Image();im.src=f;return im});
+
+  const hopAudio = document.getElementById('frogHop');
+  const splatAudio = document.getElementById('frogSplat');
+  const winAudio = document.getElementById('frogWin');
+
+  const laneHeight = 60;
+  const numLanes = 5;
+
+  let frog = {x:BASE_W/2-20,y:BASE_H-50,w:40,h:40};
+  let cars = [];
+  let froggerGameOver = false;
+  let froggerGameWin = false;
+  let froggerPlaying = false;
+  let froggerLoopId = null;
+  let froggerLives = 5;
+
+  function spawnCars(){
+    cars = [];
+    for(let i=0;i<numLanes;i++){
+      for(let j=0;j<3;j++){
+        let carImg = carImages[Math.floor(Math.random()*carImages.length)];
+        let direction = (carImg.src && (carImg.src.includes('cara')||carImg.src.includes('carg'))) ? 1 : -1;
+        let size = 40 + Math.random()*40;
+        cars.push({lane:i,x:Math.random()*BASE_W,y:60 + i*laneHeight,w:size,h:size*0.6,speed:(1+Math.random()*4)*direction,img:carImg});
+      }
+    }
+  }
+
+  function resetFroggerRound(){
+    frog.x = BASE_W/2 - 20; frog.y = BASE_H - 50;
+    spawnCars();
+    froggerGameOver = false; froggerGameWin = false;
+  }
+
+  function resizeFroggerCanvas(){
+    // frame width = froggerFrame client width
+    const frame = document.getElementById('froggerFrame'); const rect = frame.getBoundingClientRect();
+    const maxWidth = Math.min(rect.width, 900);
+    const scale = maxWidth / BASE_W;
+    froggerCanvas.style.width = Math.round(maxWidth) + 'px';
+    froggerCanvas.width = Math.round(BASE_W * scale);
+    froggerCanvas.height = Math.round(BASE_H * scale);
+  }
+
+  function froggerKeyHandler(e){
+    if(!froggerPlaying) return;
+    if(froggerGameOver || froggerGameWin){
+      if(!froggerGameWin && froggerLives>0){ resetFroggerRound(); }
+      return;
+    }
+    if(e.key === 'ArrowUp'){ frog.y -= 40; try{hopAudio.currentTime=0; hopAudio.play();}catch{} }
+    if(e.key === 'ArrowDown'){ frog.y += 40; try{hopAudio.currentTime=0; hopAudio.play();}catch{} }
+    if(e.key === 'ArrowLeft'){ frog.x -= 40; try{hopAudio.currentTime=0; hopAudio.play();}catch{} }
+    if(e.key === 'ArrowRight'){ frog.x += 40; try{hopAudio.currentTime=0; hopAudio.play();}catch{} }
+  }
+
+  function froggerUpdate(){
+    if(!froggerPlaying) return;
+    if(froggerGameOver || froggerGameWin) return;
+
+    const scaleX = froggerCanvas.width / BASE_W;
+    const scaleY = froggerCanvas.height / BASE_H;
+    for(let c of cars){
+      c.x += c.speed * scaleX;
+      if(c.speed > 0 && c.x > froggerCanvas.width + 100) c.x = -100;
+      if(c.speed < 0 && c.x < -100) c.x = froggerCanvas.width + 100;
+
+      const fx = frog.x * (froggerCanvas.width/BASE_W);
+      const fy = frog.y * (froggerCanvas.height/BASE_H);
+      const fw = frog.w * (froggerCanvas.width/BASE_W);
+      const fh = frog.h * (froggerCanvas.height/BASE_H);
+
+      if(fx < c.x + c.w*(froggerCanvas.width/BASE_W) &&
+         fx + fw > c.x &&
+         fy < c.y*(froggerCanvas.height/BASE_H) + c.h*(froggerCanvas.height/BASE_H) &&
+         fy + fh > c.y*(froggerCanvas.height/BASE_H)){
+        try{ splatAudio.currentTime=0; splatAudio.play(); }catch{}
+        froggerGameOver = true;
+        froggerLives--;
+        froggerLivesCount.textContent = froggerLives;
+        if(froggerLives <= 0){ setTimeout(()=> endRewardSession(false), 1000); }
+        else { setTimeout(()=> resetFroggerRound(), 900); }
+        break;
+      }
+    }
+
+    const fy = frog.y * (froggerCanvas.height/BASE_H);
+    if(fy < 20 && !froggerGameOver){
+      try{ winAudio.currentTime=0; winAudio.play(); }catch{}
+      froggerGameWin = true;
+      setTimeout(()=> endRewardSession(true), 1200);
+    }
+  }
+
+  function froggerDraw(){
+    if(!froggerPlaying) return;
+    const ctx = froggerCanvas.getContext('2d');
+    ctx.clearRect(0,0,froggerCanvas.width,froggerCanvas.height);
+
+    // pond top zone
+    ctx.fillStyle = '#3399ff';
+    ctx.fillRect(0,0,froggerCanvas.width, Math.round(60*(froggerCanvas.height/BASE_H)));
+
+    // lily pad
+    ctx.fillStyle = '#227744';
+    ctx.beginPath();
+    ctx.arc(froggerCanvas.width/2, Math.round(30*(froggerCanvas.height/BASE_H)), Math.round(28*(froggerCanvas.height/BASE_H)), 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = '#004488';
+    ctx.font = Math.round(20*(froggerCanvas.width/BASE_W)) + 'px Arial';
+    ctx.fillText('Lily Pad', froggerCanvas.width/2 - Math.round(40*(froggerCanvas.width/BASE_W)), Math.round(20*(froggerCanvas.height/BASE_H)));
+
+    // road lanes
+    for(let i=0;i<numLanes;i++){
+      ctx.fillStyle = i%2===0 ? '#999' : '#aaa';
+      ctx.fillRect(0, Math.round((60 + i*laneHeight)*(froggerCanvas.height/BASE_H)), froggerCanvas.width, Math.round(laneHeight*(froggerCanvas.height/BASE_H)));
+    }
+
+    // cars
+    for(let c of cars){
+      const cx = Math.round(c.x);
+      const cy = Math.round((c.y/BASE_H) * froggerCanvas.height);
+      const cw = Math.round((c.w/BASE_W) * froggerCanvas.width);
+      const ch = Math.round((c.h/BASE_H) * froggerCanvas.height);
+      if(c.img && c.img.complete){
+        try{ ctx.drawImage(c.img, cx, cy, cw, ch); }catch(e){ ctx.fillStyle='#cc3333'; ctx.fillRect(cx,cy,cw,ch); }
+      } else {
+        ctx.fillStyle = '#cc3333'; ctx.fillRect(cx,cy,cw,ch);
+      }
+    }
+
+    // frog
+    const fx = Math.round((frog.x/BASE_W) * froggerCanvas.width);
+    const fy = Math.round((frog.y/BASE_H) * froggerCanvas.height);
+    const fw = Math.round((frog.w/BASE_W) * froggerCanvas.width);
+    const fh = Math.round((frog.h/BASE_H) * froggerCanvas.height);
+    if(frogImg && frogImg.complete){
+      try{ ctx.drawImage(frogImg, fx, fy, fw, fh); }catch(e){ ctx.fillStyle='green'; ctx.fillRect(fx,fy,fw,fh); }
+    } else { ctx.fillStyle='green'; ctx.fillRect(fx,fy,fw,fh); }
+
+    if(froggerGameOver){
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0,0,froggerCanvas.width,froggerCanvas.height);
+      ctx.fillStyle = '#fff'; ctx.font = Math.round(32*(froggerCanvas.width/BASE_W)) + 'px Arial';
+      ctx.fillText('SPLAT!', Math.round(froggerCanvas.width/2 - 40), Math.round(froggerCanvas.height/2));
+    }
+    if(froggerGameWin){
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0,0,froggerCanvas.width,froggerCanvas.height);
+      ctx.fillStyle = '#fff'; ctx.font = Math.round(22*(froggerCanvas.width/BASE_W)) + 'px Arial';
+      ctx.fillText('You reached the lily pad!', Math.round(froggerCanvas.width/2 - 110), Math.round(froggerCanvas.height/2));
+    }
+  }
+
+  function froggerLoop(){
+    froggerUpdate(); froggerDraw();
+    froggerLoopId = requestAnimationFrame(froggerLoop);
+  }
+
+  // start reward play
+  function startRewardGame(){
+    if(level < Math.min(shuffledWords.length, MAX_BOXES)) return;
+    froggerFrame.classList.add('unlocked');
+    playRewardBtn.style.display='none';
+    froggerLockedNote.textContent = "Good luck!";
+    froggerLives = 5;
+    froggerLivesCount.textContent = froggerLives;
+    froggerLivesBox.style.display = 'inline-block';
+    resetFroggerRound();
+    froggerPlaying = true;
+    resizeFroggerCanvas();
+    window.addEventListener('keydown', froggerKeyHandler);
+    cancelAnimationFrame(froggerLoopId);
+    froggerLoopId = requestAnimationFrame(froggerLoop);
+    // hide typing controls to focus
+    document.getElementById('inputRow').style.display='none';
+    document.getElementById('hearWordBtn').style.display='none';
+    document.getElementById('keyboard').style.display='none';
+    document.getElementById('bottomControls').style.display='none';
+    document.getElementById('levelDisplay').style.display='none';
+  }
+
+  // end reward session: either win or 5 losses; return to spelling and lock HUD
+  function endRewardSession(won){
+    froggerPlaying = false;
+    if(froggerLoopId) cancelAnimationFrame(froggerLoopId);
+    window.removeEventListener('keydown', froggerKeyHandler);
+    // restore typing UI
+    document.getElementById('inputRow').style.display='';
+    document.getElementById('hearWordBtn').style.display='';
+    document.getElementById('keyboard').style.display='';
+    document.getElementById('bottomControls').style.display='';
+    document.getElementById('levelDisplay').style.display='';
+
+    // lock HUD and hide controls
+    froggerFrame.classList.remove('unlocked');
+    lockFroggerHUD();
+    froggerLives = 5; froggerLivesCount.textContent = froggerLives;
+    // players must re-earn reward by completing ladder again
+  }
+
+  /* initial lock */
+  lockFroggerHUD();
+
+  /* handle resizing */
+  function handleResize(){ resizeFroggerCanvas(); }
+  window.addEventListener('resize', handleResize);
+  setTimeout(handleResize,50);
+
+  /* play button guard */
+  document.getElementById('playRewardBtn').addEventListener('click', ()=> {
+    if(!froggerFrame.classList.contains('unlocked')) return;
+    startRewardGame();
+  });
+
+}); // DOMContentLoaded end
+</script>
+</body>
+</html>
